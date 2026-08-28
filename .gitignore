@@ -1,0 +1,5 @@
+sava.db
+*.xlsx
+*.csv
+__pycache__/
+.vscode/

@@ -1,0 +1,80 @@
+import sqlite3
+from datetime import datetime, timedelta
+
+def inicializar_banco():
+    # Conecta ao banco SQLite (cria o arquivo sava.db se não existir)
+    conn = sqlite3.connect("sava.db")
+    cursor = conn.cursor()
+
+    # 1. Tabela de Funcionários (Sistema de RH)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS funcionarios (
+            id_usuario INTEGER PRIMARY KEY,
+            nome TEXT NOT NULL,
+            cargo TEXT NOT NULL,
+            departamento TEXT NOT NULL,
+            status_rh TEXT NOT NULL -- 'ATIVO' ou 'DESLIGADO'
+        )
+    """)
+
+    # 2. Tabela de Permissões Concedidas (Sistema IAM)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS permissoes (
+            id_permissao INTEGER PRIMARY KEY AUTOINCREMENT,
+            id_usuario INTEGER,
+            perfil_acesso TEXT NOT NULL, -- 'ADMIN', 'OPERADOR', 'LEITURA'
+            FOREIGN KEY (id_usuario) REFERENCES funcionarios (id_usuario)
+        )
+    """)
+
+    # 3. Tabela de Logs de Acesso Recentes (Logs do Servidor)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS logs_acesso (
+            id_log INTEGER PRIMARY KEY AUTOINCREMENT,
+            id_usuario INTEGER,
+            data_acesso TEXT NOT NULL,
+            ip_origem TEXT NOT NULL,
+            FOREIGN KEY (id_usuario) REFERENCES funcionarios (id_usuario)
+        )
+    """)
+
+    # Limpa tabelas antes de popular (para testes reproduzíveis)
+    cursor.execute("DELETE FROM funcionarios")
+    cursor.execute("DELETE FROM permissoes")
+    cursor.execute("DELETE FROM logs_acesso")
+
+    # Dados de teste (incluindo cenários com falhas de segurança propositais)
+    funcionarios = [
+        (101, "Ana Silva", "Analista Financeiro", "Financeiro", "ATIVO"),
+        (102, "Carlos Oliveira", "Desenvolvedor Senior", "TI", "ATIVO"),
+        (103, "Mariana Souza", "Gerente de RH", "RH", "DESLIGADO"),        # Inconsistência: Desligada no RH
+        (104, "Roberto Lima", "Estagiario", "Marketing", "ATIVO"),
+        (105, "Fernanda Costa", "Coordenadora de Vendas", "Comercial", "DESLIGADO") # Inconsistência: Desligada
+    ]
+
+    permissoes = [
+        (101, "LEITURA"),
+        (102, "ADMIN"),
+        (103, "ADMIN"),   # Risco: Ex-func com permissão ADMIN!
+        (104, "OPERADOR"),
+        (105, "LEITURA")  # Risco: Ex-func com permissão ativa
+    ]
+
+    hoje = datetime.now()
+    logs = [
+        (101, (hoje - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"), "192.168.1.15"),
+        (102, (hoje - timedelta(hours=3)).strftime("%Y-%m-%d %H:%M:%S"), "10.0.0.45"),
+        (103, (hoje - timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S"), "187.54.12.99"), # Risco Crítico: Log de acesso recente de ex-funcionário!
+        (104, (hoje - timedelta(days=45)).strftime("%Y-%m-%d %H:%M:%S"), "192.168.1.88")  # Risco Médio: Inativo > 30 dias
+    ]
+
+    cursor.executemany("INSERT INTO funcionarios VALUES (?, ?, ?, ?, ?)", funcionarios)
+    cursor.executemany("INSERT INTO permissoes (id_usuario, perfil_acesso) VALUES (?, ?)", permissoes)
+    cursor.executemany("INSERT INTO logs_acesso (id_usuario, data_acesso, ip_origem) VALUES (?, ?, ?)", logs)
+
+    conn.commit()
+    conn.close()
+    print("✅ Passo 1 Concluído: Banco de dados 'sava.db' criado e populado com sucesso!")
+
+if __name__ == "__main__":
+    inicializar_banco()
